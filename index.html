@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LedgerLeaf · Invoicing</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;width:min(1180px,92%);font:16px/1.5 system-ui;color:#22272a;background:#f5f5f1}
+header,.row,form{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between}
+header{padding:24px 0;font-size:23px;font-weight:750;letter-spacing:-1px;color:#124935}
+small,label{font:600 12px/1.6 system-ui;letter-spacing:.06em;text-transform:uppercase}
+section{background:#124935;color:white;margin-bottom:24px;border-radius:22px;padding:clamp(20px,4vw,48px);position:relative;overflow:hidden;isolation:isolate}
+section:after{content:'';position:absolute;right:-75px;top:-100px;width:380px;height:380px;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 10px,#c6f7bf 11px 12px);opacity:.26;z-index:-1}
+h1{font-size:clamp(34px,5vw,64px);letter-spacing:-.06em;margin:0 0 12px;line-height:1.1}
+h2{letter-spacing:-.04em;font-size:24px;margin:6px 0 16px}
+section b{color:#c6f7bf;font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+article,form,aside{background:white;border:1px solid #dedfda;border-radius:16px;padding:20px;overflow-wrap:anywhere;min-width:0}
+form,aside{margin:18px 0}
+form{align-items:end}
+label{display:grid;gap:5px;flex:1;min-width:min(145px,100%)}
+input,select,button{background:white;color:#124935;border:1px solid #c6cbc8;border-radius:9px;font:500 15px system-ui;padding:11px;min-width:0;max-width:100%}
+button{background:#124935;border-color:transparent;color:white;font-weight:650;cursor:pointer;padding-inline:18px}
+button:hover{opacity:.85}
+button:disabled{opacity:.45;cursor:default}
+.line{border-top:1px solid #e6e6e1;padding:14px 0}
+.line b{display:block}
+output{color:#124935;font-weight:650;display:block;margin-bottom:10px}
+footer{padding:24px 0;color:#626667;font-size:13px}
+figure{margin:0 0 16px;text-align:center;border-radius:10px;padding:20px}
+figure b{display:inline-block;background:#fff8e6;color:#124935;width:100px;padding:20px 0;border-block:5px double;font:24px Georgia;box-shadow:8px 10px 16px #0002}
+.split{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:20px;align-items:start}
+nav{display:grid;gap:10px;min-width:0}
+.entry{background:white;text-align:left;color:#124935;overflow-wrap:anywhere}
+.entry.chosen{border-left:6px solid #124935;background:#c6f7bf}
+.entry h2{font-size:19px;margin:6px 0}
+details{margin-bottom:20px}summary{cursor:pointer;font-weight:bold;color:#124935}
+textarea{border:1px solid #ccc;border-radius:10px;min-height:90px;font:16px system-ui;padding:12px;max-width:100%}
+progress{width:100%;accent-color:#124935}
+@media(max-width:750px){.split{grid-template-columns:1fr}}
+@media print{header,nav,details,form,footer,section,button,output{display:none!important}.split{display:block}article{border:none}}
+</style>
+<header>◩ LedgerLeaf <small>Local workspace / Demo</small></header>
+<output role="status"></output><main>Loading…</main>
+<footer>LedgerLeaf · Portfolio edition by Abubakar Shahid · Use sample data only</footer>
+<script>
+const main=document.querySelector('main')
+const notice=document.querySelector('output')
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const money=n=>'Rs '+n.toLocaleString('en-US')
+let state,busy=false
+async function sync(body){
+  if(busy)return
+  busy=true
+  main.inert=true
+  try{
+    const response=await fetch('/api',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+    const result=await response.json()
+    if(!response.ok)throw Error(result.error)
+    state=result
+    notice.textContent=body?'Saved successfully.':''
+    draw()
+    return true
+  }catch(error){
+    notice.textContent=error.message
+    window.scrollTo(0,0)
+  }finally{busy=false;main.inert=false}
+}
+let selected
+function draw(){
+  const {bills,lines,payments,today}=state
+  const bill=bills.find(b=>b.id===selected)||bills[0]
+  const remaining=b=>b.total-b.paid
+  const status=b=>!remaining(b)?'Paid':b.due<today?'Overdue':'Outstanding'
+  const sum=fn=>money(bills.reduce((n,b)=>n+fn(b),0))
+  main.innerHTML=`<section><h1>Receivables</h1><b>${sum(remaining)} outstanding</b> · ${sum(b=>b.paid)} collected</section>
+  <details><summary>＋ Issue invoice</summary>
+  <form id="issue"><label>Client<input required name="client" maxlength="60"></label><label>Due date<input type="date" required name="due" value="${today}"></label>
+  <div id="items" style="width:100%">${line()}</div>
+  <button type="button" id="add">+ Line item</button><button>Issue invoice</button></form></details>
+  <div class="split"><nav>${bills.map(b=>`<button class="entry ${b.id===bill.id?'chosen':''}" data-id="${b.id}"><small>INV-${b.id} · ${status(b)}</small><h2>${esc(b.client)}</h2>${money(remaining(b))} due</button>`).join('')}</nav>
+  <article><div class="row"><small>LedgerLeaf / Invoice #${bill.id}</small><button id="print">Print / PDF</button></div>
+  <h2>${esc(bill.client)}</h2><p>Due ${bill.due} · ${status(bill)}</p>
+  ${lines.filter(l=>l.invoice===bill.id).map(l=>`<div class="line row">${esc(l.description)}<span>${l.units} × ${money(l.rate)}</span><b>${money(l.units*l.rate)}</b></div>`).join('')}
+  <div class="line row">Invoice total <b>${money(bill.total)}</b></div>
+  ${payments.filter(p=>p.invoice===bill.id).map(p=>`<div class="row">Received ${p.posted} UTC <strong>− ${money(p.amount)}</strong></div>`).join('')}
+  <h2>Balance · ${money(remaining(bill))}</h2>
+  ${remaining(bill)?`<form data-id="${bill.id}"><label>Payment (PKR)<input type="number" min="1" max="${remaining(bill)}" name="amount" required></label><button>Record payment</button></form>`:''}</article></div>`
+}
+function line(){
+  return '<div class="row line"><label>Service<input name="description" required maxlength="60"></label><label>Qty<input name="units" type="number" min="1" max="10000" value="1" required></label><label>Rate (PKR)<input name="rate" type="number" min="1" max="10000000" required></label><button type="button" class="remove">Remove</button></div>'
+}
+main.onclick=e=>{
+  const btn=e.target.closest('button')
+  if(!btn)return
+  if(btn.dataset.id){selected=+btn.dataset.id;draw()}
+  if(btn.id==='print')window.print()
+  const rows=document.querySelector('#items')
+  if(btn.id==='add' && rows.childElementCount<20)rows.insertAdjacentHTML('beforeend',line())
+  if(btn.classList.contains('remove') && rows.childElementCount>1)btn.parentElement.remove()
+}
+main.onsubmit=e=>{
+  e.preventDefault()
+  const f=new FormData(e.target)
+  if(e.target.id==='issue'){
+    const items=f.getAll('description').map((description,i)=>({description,units:+f.getAll('units')[i],rate:+f.getAll('rate')[i]}))
+    selected=null
+    sync({action:'issue',client:f.get('client'),due:f.get('due'),items})
+  }else sync({action:'pay',id:+e.target.dataset.id,amount:+f.get('amount')})
+}
+sync()
+</script>
+</html>
